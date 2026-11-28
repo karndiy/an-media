@@ -2,14 +2,25 @@ package com.anmedia.player.data.mediastore
 
 import android.content.ContentUris
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.MediaStore
+import androidx.core.content.ContextCompat
 import com.anmedia.player.data.local.entity.MediaItemEntity
 import com.anmedia.player.domain.model.SourceType
+import com.anmedia.player.permissions.requiredMediaPermissions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 class MediaStoreScanner(private val context: Context) {
+
+    /**
+     * Without read permission, MediaStore (Android 10+) only returns files this app created, so a
+     * scan result is incomplete - callers must not treat missing rows as deleted files.
+     */
+    fun hasFullReadAccess(): Boolean = requiredMediaPermissions().all {
+        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+    }
 
     suspend fun scanAll(): List<MediaItemEntity> = withContext(Dispatchers.IO) {
         scanAudio() + scanVideo()

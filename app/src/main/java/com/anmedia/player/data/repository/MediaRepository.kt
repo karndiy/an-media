@@ -49,8 +49,14 @@ class MediaRepository(
             } ?: item
         }
         if (upserts.isNotEmpty()) {
-            mediaItemDao.insertAll(upserts)
+            // Must be an upsert, not insert(REPLACE): SQLite's REPLACE deletes the old row first,
+            // which fires the playlist cross-ref ON DELETE CASCADE even when the id is unchanged.
+            mediaItemDao.upsertAll(upserts)
         }
+
+        // A scan without read permission only sees this app's own files - never treat the
+        // rest of the library as deleted in that case.
+        if (!mediaStoreScanner.hasFullReadAccess()) return
 
         val scannedUris = scanned.mapTo(mutableSetOf()) { it.sourceUri }
         val removedIds = existingByUri.values.filter { it.sourceUri !in scannedUris }.map { it.id }

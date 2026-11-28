@@ -18,7 +18,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,7 +105,9 @@ private fun ApplyFullscreenWindowState(isFullscreen: Boolean) {
     val view = LocalView.current
     val activity = LocalContext.current as? Activity ?: return
 
-    LaunchedEffect(isFullscreen) {
+    // DisposableEffect so bars/orientation are restored however the screen goes away
+    // (exit button, navigation, activity finishing), not only via a recomposition.
+    DisposableEffect(isFullscreen) {
         val window = activity.window
         val insetsController = WindowCompat.getInsetsController(window, view)
         if (isFullscreen) {
@@ -113,10 +115,13 @@ private fun ApplyFullscreenWindowState(isFullscreen: Boolean) {
             insetsController.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             insetsController.hide(WindowInsetsCompat.Type.systemBars())
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            WindowCompat.setDecorFitsSystemWindows(window, true)
-            insetsController.show(WindowInsetsCompat.Type.systemBars())
-            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        onDispose {
+            if (isFullscreen) {
+                WindowCompat.setDecorFitsSystemWindows(window, true)
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
         }
     }
 }

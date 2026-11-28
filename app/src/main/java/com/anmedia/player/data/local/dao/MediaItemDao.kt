@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import androidx.room.Upsert
 import com.anmedia.player.data.local.entity.MediaItemEntity
 import com.anmedia.player.domain.model.SourceType
 import kotlinx.coroutines.flow.Flow
@@ -17,6 +18,10 @@ interface MediaItemDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(items: List<MediaItemEntity>): List<Long>
+
+    /** Updates existing rows in place (no delete), so playlist cross-refs survive. */
+    @Upsert
+    suspend fun upsertAll(items: List<MediaItemEntity>)
 
     @Update
     suspend fun update(item: MediaItemEntity)

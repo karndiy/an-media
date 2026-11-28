@@ -77,11 +77,14 @@ class BalanceAudioProcessor : BaseAudioProcessor() {
             var left = input.short.toFloat()
             var right = input.short.toFloat()
 
+            // Filters run on every sample, even in NORMAL, so switching modes starts from
+            // up-to-date state instead of a stale value (which would click).
+            val mid = (left + right) * 0.5f
+            val side = (left - right) * 0.5f
+            lowState += lowCoeff * (mid - lowState)    // low-passed mid (bass)
+            highState += highCoeff * (mid - highState) // mid with highs rolled off
+
             if (mode != VocalMode.NORMAL) {
-                val mid = (left + right) * 0.5f
-                val side = (left - right) * 0.5f
-                lowState += lowCoeff * (mid - lowState)    // low-passed mid (bass)
-                highState += highCoeff * (mid - highState) // mid with highs rolled off
                 when (mode) {
                     VocalMode.KARAOKE -> {
                         // Wide parts + centre bass back in, centre voice band removed.

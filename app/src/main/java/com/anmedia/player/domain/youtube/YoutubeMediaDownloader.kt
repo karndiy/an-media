@@ -178,6 +178,8 @@ class YoutubeMediaDownloader(
                     .build()
                 client.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                    // A full-file 200 after we've already written bytes would duplicate data.
+                    if (position > 0 && response.code != 206) throw IOException("Server ignored range request")
                     val body = response.body ?: throw IOException("Empty response")
                     if (total < 0) {
                         total = response.header("Content-Range")
@@ -285,7 +287,10 @@ class YoutubeMediaDownloader(
                 n++
             }
             file.copyTo(dest)
-            MediaScannerConnection.scanFile(context, arrayOf(dest.path), null, null)
+            // scanFile is async; wait (bounded) so the library rescan in onSaved sees the file.
+            val scanned = java.util.concurrent.CountDownLatch(1)
+            MediaScannerConnection.scanFile(context, arrayOf(dest.path), null) { _, _ -> scanned.countDown() }
+            scanned.await(10, TimeUnit.SECONDS)
             return "$folder/AnMedia/${dest.name}"
         }
     }

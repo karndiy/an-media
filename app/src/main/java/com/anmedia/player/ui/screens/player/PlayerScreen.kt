@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -114,9 +117,14 @@ fun PlayerScreen(
     var showQueue by remember { mutableStateOf(false) }
     var showSound by remember { mutableStateOf(false) }
 
+    // Short screens (landscape phones) can't fit the fixed-height controls (~370dp) plus a
+    // weighted artwork box - switch to a scrolling column with a fixed-height artwork there.
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+    val compact = maxHeight < 480.dp
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
+            .then(if (compact) Modifier.verticalScroll(rememberScrollState()) else Modifier)
             .padding(horizontal = 16.dp)
     ) {
         // Top bar: one overflow menu instead of three separate icons.
@@ -171,7 +179,7 @@ fun PlayerScreen(
         // Artwork / video: fills the leftover height, keeping its aspect ratio.
         Box(
             modifier = Modifier
-                .weight(1f)
+                .then(if (compact) Modifier.height(200.dp) else Modifier.weight(1f))
                 .fillMaxWidth()
                 .padding(vertical = 8.dp),
             contentAlignment = Alignment.Center
@@ -363,6 +371,7 @@ fun PlayerScreen(
             }
         }
     }
+    } // BoxWithConstraints
 
     if (showQueue) {
         ModalBottomSheet(
@@ -523,7 +532,8 @@ private fun LazyListScope.playlistItems(
     onPlay: (Int) -> Unit,
     onRemove: (Int) -> Unit
 ) {
-    itemsIndexed(queue, key = { _, item -> item.id }) { index, item ->
+    // Index in the key: the same track can appear twice in a queue, and duplicate keys crash.
+    itemsIndexed(queue, key = { i, item -> "$i-${item.id}" }) { index, item ->
         QueueRow(
             entity = item,
             isCurrent = index == currentIndex,
