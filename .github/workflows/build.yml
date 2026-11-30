@@ -27,10 +27,26 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Decode signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANMEDIA_KEYSTORE_BASE64 }}
+        run: |
+          # Sign test builds with the permanent key too, so they install over a released app.
+          # Secrets are unavailable to pull requests from forks; those fall back to a debug key.
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::warning::No signing key available; this APK will not install over a released AnMedia"
+            exit 0
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/anmedia.p12"
+          echo "ANMEDIA_KEYSTORE_FILE=$RUNNER_TEMP/anmedia.p12" >> "$GITHUB_ENV"
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
       - name: Build debug APK
+        env:
+          ANMEDIA_KEYSTORE_PASSWORD: ${{ secrets.ANMEDIA_KEYSTORE_PASSWORD }}
+          ANMEDIA_KEY_ALIAS: ${{ secrets.ANMEDIA_KEY_ALIAS }}
         run: ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK

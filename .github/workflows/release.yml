@@ -32,11 +32,37 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Decode signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANMEDIA_KEYSTORE_BASE64 }}
+        run: |
+          # Every release must be signed with the same permanent key, or Android refuses to
+          # install it as an update. Never publish with a throwaway debug key.
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::ANMEDIA_KEYSTORE_BASE64 secret is missing; refusing to publish an APK that can't update existing installs"
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/anmedia.p12"
+          echo "ANMEDIA_KEYSTORE_FILE=$RUNNER_TEMP/anmedia.p12" >> "$GITHUB_ENV"
+
       - name: Make gradlew executable
         run: chmod +x gradlew
 
       - name: Build debug APK
+        env:
+          ANMEDIA_KEYSTORE_PASSWORD: ${{ secrets.ANMEDIA_KEYSTORE_PASSWORD }}
+          ANMEDIA_KEY_ALIAS: ${{ secrets.ANMEDIA_KEY_ALIAS }}
         run: ./gradlew assembleDebug --stacktrace
+
+      - name: Verify APK is signed with the AnMedia key
+        run: |
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          for apk in app/build/outputs/apk/debug/*.apk; do
+            CERTS=$("$APKSIGNER" verify --print-certs "$apk")
+            echo "$CERTS"
+            grep -q "certificate SHA-256 digest: 1e33adbe15208095b90c0c482bcd16e1e3f45997e9da1673de1d4addcac4119d" <<< "$CERTS" \
+              || { echo "::error::$apk is not signed with the AnMedia release key"; exit 1; }
+          done
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

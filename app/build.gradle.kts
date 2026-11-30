@@ -25,6 +25,21 @@ android {
         create("release") {
             // Configure a real keystore before shipping. Debug-signed for local builds.
         }
+        // One permanent key for every published APK. Android only installs an update over an
+        // existing app when both are signed with the same key; the default debug key is
+        // regenerated on every CI runner, which made each release "conflict with the existing
+        // package" and forced an uninstall. CI decodes the key from GitHub secrets; a local
+        // build can use it by setting the same env vars (or keeps the default debug key).
+        val keystorePath = System.getenv("ANMEDIA_KEYSTORE_FILE")
+        if (!keystorePath.isNullOrBlank()) {
+            create("stable") {
+                storeFile = file(keystorePath)
+                storeType = "pkcs12"
+                storePassword = System.getenv("ANMEDIA_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ANMEDIA_KEY_ALIAS") ?: "anmedia"
+                keyPassword = System.getenv("ANMEDIA_KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -39,6 +54,7 @@ android {
         debug {
             isMinifyEnabled = false
             applicationIdSuffix = ".debug"
+            signingConfigs.findByName("stable")?.let { signingConfig = it }
         }
     }
 
