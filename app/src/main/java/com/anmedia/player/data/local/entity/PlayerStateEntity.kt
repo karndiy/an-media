@@ -24,4 +24,5 @@ object PlayerStateKeys {
     const val THEME_MODE = "theme_mode"
     const val UPDATE_LAST_CHECKED_AT = "update_last_checked_at"
     const val UPDATE_LAST_NOTIFIED_VERSION = "update_last_notified_version"
+    const val DATA_SAVER_MODE = "data_saver_mode"
 }

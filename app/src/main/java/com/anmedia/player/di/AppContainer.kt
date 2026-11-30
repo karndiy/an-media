@@ -8,6 +8,7 @@ import com.anmedia.player.data.repository.PlayerStateRepository
 import com.anmedia.player.data.repository.PlaylistRepository
 import com.anmedia.player.domain.youtube.YouTubeStreamResolver
 import com.anmedia.player.domain.youtube.YoutubeMediaDownloader
+import com.anmedia.player.network.DataSaver
 import com.anmedia.player.player.PlayerManager
 import com.anmedia.player.ui.theme.ThemeController
 import com.anmedia.player.update.UpdateChecker
@@ -56,5 +57,7 @@ class AppContainer(context: Context) {
     init {
         ThemeController.init(playerStateRepository, appScope)
         UpdateChecker.init(appContext, playerStateRepository, appScope)
+        DataSaver.init(appContext, playerStateRepository, appScope)
+        DataSaver.onModeChanged = { youTubeStreamResolver.clearCache() }
     }
 }

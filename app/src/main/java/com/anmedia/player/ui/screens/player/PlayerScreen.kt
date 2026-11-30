@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.DataSaverOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Palette
@@ -81,6 +82,8 @@ import com.anmedia.player.ui.components.MarqueeTitle
 import com.anmedia.player.ui.components.SpectrumVisualizerPanel
 import com.anmedia.player.ui.components.VideoSurface
 import com.anmedia.player.ui.components.formatTime
+import com.anmedia.player.domain.model.DataSaverMode
+import com.anmedia.player.network.DataSaver
 import com.anmedia.player.ui.screens.common.AboutDialog
 import com.anmedia.player.ui.theme.LocalExtendedColors
 import com.anmedia.player.ui.theme.ThemeController
@@ -113,6 +116,8 @@ fun PlayerScreen(
     var showThemePicker by remember { mutableStateOf(false) }
     var showDebugLog by remember { mutableStateOf(false) }
     var showAbout by remember { mutableStateOf(false) }
+    var showDataSaver by remember { mutableStateOf(false) }
+    val dataSaverMode by DataSaver.mode.collectAsStateWithLifecycle()
     var showMenu by remember { mutableStateOf(false) }
     var showQueue by remember { mutableStateOf(false) }
     var showSound by remember { mutableStateOf(false) }
@@ -159,6 +164,11 @@ fun PlayerScreen(
                         text = { Text("Theme") },
                         leadingIcon = { Icon(Icons.Filled.Palette, contentDescription = null) },
                         onClick = { showMenu = false; showThemePicker = true }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Data saver: ${dataSaverMode.label}") },
+                        leadingIcon = { Icon(Icons.Filled.DataSaverOn, contentDescription = null) },
+                        onClick = { showMenu = false; showDataSaver = true }
                     )
                     DropdownMenuItem(
                         text = {
@@ -482,9 +492,66 @@ fun PlayerScreen(
         DebugLogDialog(onDismiss = { showDebugLog = false })
     }
 
+    if (showDataSaver) {
+        DataSaverDialog(
+            current = dataSaverMode,
+            onSelect = {
+                DataSaver.setMode(it)
+                showDataSaver = false
+            },
+            onDismiss = { showDataSaver = false }
+        )
+    }
+
     if (showAbout) {
         AboutDialog(onDismiss = { showAbout = false })
     }
+}
+
+@Composable
+private fun DataSaverDialog(
+    current: DataSaverMode,
+    onSelect: (DataSaverMode) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val extended = LocalExtendedColors.current
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Data saver") },
+        text = {
+            Column {
+                Text(
+                    "Applies to YouTube streaming from the next video. Songs you replay are " +
+                        "played from the phone's cache, using no data.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = extended.textSecondary,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                DataSaverMode.entries.forEach { mode ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onSelect(mode) }
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(selected = mode == current, onClick = { onSelect(mode) })
+                        Column(modifier = Modifier.padding(start = 8.dp)) {
+                            Text(mode.label, color = extended.textPrimary)
+                            Text(
+                                mode.description,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = extended.textSecondary
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
+        }
+    )
 }
 
 @Composable

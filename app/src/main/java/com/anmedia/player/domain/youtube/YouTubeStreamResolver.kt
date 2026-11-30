@@ -1,5 +1,6 @@
 package com.anmedia.player.domain.youtube
 
+import com.anmedia.player.network.DataSaver
 import com.anmedia.player.player.PlaybackDiagnostics
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -35,18 +36,31 @@ class YouTubeStreamResolver {
      * instead of resolving, since [resolve] is the only path allowed to do network I/O.
      */
     fun peekCached(url: String, audioOnly: Boolean): ResolvedYoutubeStream? {
-        val cacheKey = "$url|$audioOnly"
-        val cached = cache[cacheKey] ?: return null
+        // Prefer a resolution made under the current data-saver state, but accept the other
+        // one: it is what the data source most recently resolved for this URL.
+        val saver = DataSaver.isActive()
+        val cached = cache[cacheKey(url, audioOnly, saver)] ?: cache[cacheKey(url, audioOnly, !saver)] ?: return null
         return if (cached.expiresAtEpochMs > System.currentTimeMillis()) cached else null
     }
 
+    /** Forget resolved streams so the next playback picks quality under the current settings. */
+    fun clearCache() = cache.clear()
+
+    private fun cacheKey(url: String, audioOnly: Boolean, saver: Boolean) = "$url|$audioOnly|$saver"
+
     suspend fun resolve(url: String, audioOnly: Boolean): YoutubeResolveResult = withContext(Dispatchers.IO) {
-        val cacheKey = "$url|$audioOnly"
-        cache[cacheKey]?.let { cached ->
-            if (cached.expiresAtEpochMs > System.currentTimeMillis()) {
-                return@withContext YoutubeResolveResult.Success(cached)
-            }
-            cache.remove(cacheKey)
+        val saveData = DataSaver.isActive()
+        val cacheKey = cacheKey(url, audioOnly, saveData)
+        // Reuse a still-valid resolution even if it was made under the other data-saver state
+        // (e.g. the phone just moved from Wi-Fi to mobile data): ExoPlayer re-resolves when it
+        // reopens a stream mid-track, and handing it a different format then would break
+        // playback. The new quality applies to the next video instead. An explicit change of
+        // the setting clears this cache (see clearCache).
+        val now = System.currentTimeMillis()
+        for (key in listOf(cacheKey, cacheKey(url, audioOnly, !saveData))) {
+            val cached = cache[key] ?: continue
+            if (cached.expiresAtEpochMs > now) return@withContext YoutubeResolveResult.Success(cached)
+            cache.remove(key)
         }
 
         ensureInitialized()
@@ -62,7 +76,10 @@ class YouTubeStreamResolver {
             // when every kbps counts, and the quality difference is minor for background-type
             // long-form content in the first place.
             val audioCandidates = extractor.audioStreams.filter { !it.url.isNullOrBlank() }
-            val bestAudio: AudioStream? = if (extractor.length > 60 * 60) {
+            // Data saver: always the lowest-bitrate audio (typically ~50-70 kbps Opus instead of
+            // ~130-160 kbps), which still sounds fine on phone speakers and earbuds and cuts audio
+            // data use by roughly half or more.
+            val bestAudio: AudioStream? = if (saveData || extractor.length > 60 * 60) {
                 audioCandidates.minByOrNull { it.averageBitrate }
             } else {
                 audioCandidates.maxByOrNull { it.averageBitrate }
@@ -71,9 +88,14 @@ class YouTubeStreamResolver {
             val bestVideo: VideoStream? = if (audioOnly) {
                 null
             } else {
-                extractor.videoStreams
-                    .filter { !it.url.isNullOrBlank() }
-                    .maxByOrNull { resolutionRank(it.resolution) }
+                val muxed = extractor.videoStreams.filter { !it.url.isNullOrBlank() }
+                if (saveData) {
+                    muxed.filter { resolutionRank(it.resolution) in 1..DATA_SAVER_VIDEO_HEIGHT }
+                        .maxByOrNull { resolutionRank(it.resolution) }
+                        ?: muxed.minByOrNull { resolutionRank(it.resolution) }
+                } else {
+                    muxed.maxByOrNull { resolutionRank(it.resolution) }
+                }
             }
 
             // YouTube has largely dropped muxed (audio+video combined) delivery for most
@@ -96,7 +118,9 @@ class YouTubeStreamResolver {
                 // before throttling engages, long ones don't). No buffer size can compensate for
                 // an average download rate that's permanently below what the stream needs, so
                 // the only real lever is needing less bandwidth in the first place.
-                val safeHeightCap = maxSafeVideoHeight(extractor.length)
+                val safeHeightCap = maxSafeVideoHeight(extractor.length).let {
+                    if (saveData) minOf(it, DATA_SAVER_VIDEO_HEIGHT) else it
+                }
                 val withinSafeResolution = candidates.filter { it.height in 1..safeHeightCap }
                 if (withinSafeResolution.isNotEmpty()) {
                     withinSafeResolution
@@ -117,12 +141,12 @@ class YouTubeStreamResolver {
                 }
             }
 
-            val thumbnail = extractor.thumbnails
-                .maxByOrNull { it.height }
-                ?.url
+            // Big enough for the full-width Now Playing artwork, without fetching the
+            // 1280x720+ "maxres" image (several times the bytes for no visible gain on a phone).
+            val thumbnail = pickThumbnail(extractor.thumbnails, minHeight = 360)
 
             PlaybackDiagnostics.log(
-                "resolve url=$url audioOnly=$audioOnly durationSec=${extractor.length} " +
+                "resolve url=$url audioOnly=$audioOnly saveData=$saveData durationSec=${extractor.length} " +
                     "muxed=${bestVideo?.let { "${it.resolution}@${it.bitrate / 1000}kbps" } ?: "none"} " +
                     "videoOnly=${bestVideoOnly?.let { "${it.height}p ${it.codec} ${it.bitrate / 1000}kbps host=${runCatching { android.net.Uri.parse(it.url).host }.getOrNull()}" } ?: "none"} " +
                     "audio=${bestAudio?.let { "${it.averageBitrate / 1000}kbps" } ?: "none"}"
@@ -198,7 +222,8 @@ class YouTubeStreamResolver {
                         title = item.name ?: "Unknown title",
                         channelName = item.uploaderName,
                         durationSeconds = item.duration.coerceAtLeast(0),
-                        thumbnailUrl = item.thumbnails.maxByOrNull { it.height }?.url
+                        // Shown at ~120dp wide in the results list: a ~320x180 image is plenty.
+                        thumbnailUrl = pickThumbnail(item.thumbnails, minHeight = 180)
                     )
                 }
 
@@ -211,6 +236,11 @@ class YouTubeStreamResolver {
             YoutubeResolveResult.Error("Unexpected error searching YouTube: ${e.message}", e)
         }
     }
+
+    /** Smallest thumbnail at least [minHeight]px tall, else the largest one available. */
+    private fun pickThumbnail(thumbnails: List<org.schabi.newpipe.extractor.Image>, minHeight: Int): String? =
+        (thumbnails.filter { it.height >= minHeight }.minByOrNull { it.height }
+            ?: thumbnails.maxByOrNull { it.height })?.url
 
     private fun resolutionRank(resolution: String?): Int =
         resolution?.takeWhile { it.isDigit() }?.toIntOrNull() ?: 0
@@ -245,6 +275,7 @@ class YouTubeStreamResolver {
     companion object {
         private const val MAX_PLAYLIST_ITEMS = 200
         private const val MAX_SAFE_VIDEO_HEIGHT = 720
+        private const val DATA_SAVER_VIDEO_HEIGHT = 360
         private val initialized = AtomicBoolean(false)
 
         /** Initialises NewPipe once per process; safe to call from any thread. */

@@ -32,3 +32,10 @@ enum class ThemeMode(val label: String) {
     DARK("Dark"),
     CLASSIC("Winamp Classic")
 }
+
+/** How hard AnMedia tries to save the user's internet data when streaming from YouTube. */
+enum class DataSaverMode(val label: String, val description: String) {
+    AUTO("Auto", "Save data on mobile data / hotspots, best quality on Wi-Fi"),
+    ALWAYS("Always save data", "Lower quality everywhere (audio ~50-70 kbps, video up to 360p)"),
+    OFF("Best quality", "Highest quality everywhere (uses the most data)")
+}

@@ -24,6 +24,7 @@ import com.anmedia.player.player.CustomRenderersFactory
 import com.anmedia.player.player.PlaybackDiagnostics
 import com.anmedia.player.player.ResilientLoadErrorHandlingPolicy
 import com.anmedia.player.player.StereoBalanceController
+import com.anmedia.player.network.MediaCache
 import com.anmedia.player.player.YoutubeMediaSourceFactory
 import com.anmedia.player.player.YoutubeResolvingDataSource
 import kotlinx.coroutines.CoroutineScope
@@ -66,8 +67,10 @@ class PlaybackService : MediaSessionService() {
         val httpDataSourceFactory = OkHttpDataSource.Factory(okHttpClient)
             .setUserAgent("AnMedia/1.0 (Android)")
 
+        // Resolve YouTube watch URLs first, then read through the on-disk cache, so the cache sees
+        // the real CDN URL (keyed by format, see MediaCache) and a replay costs no data.
         val resolvingFactory = ResolvingDataSource.Factory(
-            httpDataSourceFactory,
+            MediaCache.dataSourceFactory(this, httpDataSourceFactory),
             YoutubeResolvingDataSource(container.youTubeStreamResolver, container.mediaRepository)
         )
         val dataSourceFactory = DefaultDataSource.Factory(this, resolvingFactory)

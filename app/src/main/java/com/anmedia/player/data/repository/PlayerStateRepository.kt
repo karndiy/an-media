@@ -3,6 +3,7 @@ package com.anmedia.player.data.repository
 import com.anmedia.player.data.local.dao.PlayerStateDao
 import com.anmedia.player.data.local.entity.PlayerStateEntity
 import com.anmedia.player.data.local.entity.PlayerStateKeys
+import com.anmedia.player.domain.model.DataSaverMode
 import com.anmedia.player.domain.model.EqPreset
 import com.anmedia.player.domain.model.RepeatMode
 import com.anmedia.player.domain.model.ThemeMode
@@ -74,6 +75,13 @@ class PlayerStateRepository(private val dao: PlayerStateDao) {
     suspend fun saveThemeMode(mode: ThemeMode) = dao.set(PlayerStateEntity(PlayerStateKeys.THEME_MODE, mode.name))
 
     fun observeThemeMode(): Flow<ThemeMode> = dao.observe(PlayerStateKeys.THEME_MODE).map { it.toThemeMode() }
+
+    suspend fun saveDataSaverMode(mode: DataSaverMode) =
+        dao.set(PlayerStateEntity(PlayerStateKeys.DATA_SAVER_MODE, mode.name))
+
+    fun observeDataSaverMode(): Flow<DataSaverMode> = dao.observe(PlayerStateKeys.DATA_SAVER_MODE).map { entity ->
+        entity?.value?.let { runCatching { DataSaverMode.valueOf(it) }.getOrNull() } ?: DataSaverMode.AUTO
+    }
 
     private fun PlayerStateEntity?.toThemeMode(): ThemeMode =
         this?.value?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.SYSTEM
