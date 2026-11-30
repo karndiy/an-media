@@ -27,10 +27,11 @@ import com.anmedia.player.ui.theme.LocalExtendedColors
 @Composable
 fun AddYoutubeUrlDialog(
     state: YoutubeAddState,
+    initialUrl: String = "",
     onDismiss: () -> Unit,
     onAdd: (url: String, mode: StreamMode) -> Unit
 ) {
-    var url by remember { mutableStateOf("") }
+    var url by remember { mutableStateOf(initialUrl) }
     var mode by remember { mutableStateOf(StreamMode.AUDIO_ONLY) }
     val extended = LocalExtendedColors.current
 

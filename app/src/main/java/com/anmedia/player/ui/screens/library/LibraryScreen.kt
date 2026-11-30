@@ -24,10 +24,8 @@ import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -67,7 +65,8 @@ private val TAB_TITLES = listOf("Local", "Video", "Playlists", "YouTube")
 fun LibraryScreen(viewModel: LibraryViewModel, modifier: Modifier = Modifier) {
     var selectedTab by remember { mutableIntStateOf(0) }
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
-    var showAddYoutubeDialog by remember { mutableStateOf(false) }
+    // null = dialog closed; otherwise the URL to prefill (may be empty).
+    var addYoutubeUrl by remember { mutableStateOf<String?>(null) }
     var addToPlaylistTarget by remember { mutableStateOf<MediaItemEntity?>(null) }
     var pendingDeleteYoutubeItem by remember { mutableStateOf<MediaItemEntity?>(null) }
     var pendingSearchResultModePick by remember { mutableStateOf<YoutubeSearchResult?>(null) }
@@ -112,7 +111,8 @@ fun LibraryScreen(viewModel: LibraryViewModel, modifier: Modifier = Modifier) {
                 .padding(horizontal = 12.dp, vertical = 8.dp)
         )
 
-        if (selectedTab != 2) {
+        // Library search filters on-device media only; the YouTube tab has its own YouTube search.
+        if (selectedTab == 0 || selectedTab == 1) {
             AppSearchField(
                 value = searchQuery,
                 onValueChange = viewModel::setSearchQuery,
@@ -127,7 +127,7 @@ fun LibraryScreen(viewModel: LibraryViewModel, modifier: Modifier = Modifier) {
             2 -> PlaylistsTab(viewModel)
             3 -> YoutubeTab(
                 viewModel,
-                onAddClicked = { showAddYoutubeDialog = true },
+                onAddUrl = { addYoutubeUrl = it },
                 onAddToPlaylist = { addToPlaylistTarget = it },
                 onDeleteItem = { pendingDeleteYoutubeItem = it },
                 onSearchResultAddToPlaylist = { pendingSearchResultModePick = it },
@@ -144,12 +144,13 @@ fun LibraryScreen(viewModel: LibraryViewModel, modifier: Modifier = Modifier) {
         )
     }
 
-    if (showAddYoutubeDialog) {
+    addYoutubeUrl?.let { initialUrl ->
         val addState by viewModel.youtubeAddState.collectAsStateWithLifecycle()
         AddYoutubeUrlDialog(
             state = addState,
+            initialUrl = initialUrl,
             onDismiss = {
-                showAddYoutubeDialog = false
+                addYoutubeUrl = null
                 viewModel.resetYoutubeAddState()
             },
             onAdd = { url, mode -> viewModel.addYoutubeUrl(url, mode) }
@@ -222,179 +223,6 @@ private fun LocalVideoTab(viewModel: LibraryViewModel, onAddToPlaylist: (MediaIt
                 onClick = { viewModel.playLocalVideo(entity) },
                 onAddToPlaylist = { onAddToPlaylist(entity) }
             )
-        }
-    }
-}
-
-@Composable
-private fun YoutubeTab(
-    viewModel: LibraryViewModel,
-    onAddClicked: () -> Unit,
-    onAddToPlaylist: (MediaItemEntity) -> Unit,
-    onDeleteItem: (MediaItemEntity) -> Unit,
-    onSearchResultAddToPlaylist: (YoutubeSearchResult) -> Unit,
-    onDownload: (url: String, title: String) -> Unit
-) {
-    val extended = LocalExtendedColors.current
-    val items by viewModel.youtubeQueue.collectAsStateWithLifecycle()
-    val searchQuery by viewModel.youtubeSearchQuery.collectAsStateWithLifecycle()
-    val searchState by viewModel.youtubeSearchState.collectAsStateWithLifecycle()
-    val resolvingUrl by viewModel.resolvingSearchUrl.collectAsStateWithLifecycle()
-
-    LazyColumn(modifier = Modifier.fillMaxSize()) {
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.End
-            ) {
-                TextButton(onClick = onAddClicked) {
-                    Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Text(" Add YouTube URL")
-                }
-            }
-        }
-
-        item {
-            AppSearchField(
-                value = searchQuery,
-                onValueChange = viewModel::setYoutubeSearchQuery,
-                placeholder = "Search YouTube",
-                onSearch = viewModel::searchYoutube,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
-            )
-        }
-
-        when (val state = searchState) {
-            is YoutubeSearchUiState.Loading -> item {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    CircularProgressIndicator(modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
-                }
-            }
-            is YoutubeSearchUiState.Error -> item {
-                Text(
-                    state.message,
-                    color = extended.danger,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
-                )
-            }
-            is YoutubeSearchUiState.Success -> {
-                item {
-                    Text(
-                        if (state.results.isEmpty()) "No results found." else "Search results",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = extended.textSecondary,
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp)
-                    )
-                }
-                items(state.results, key = { it.url }) { result ->
-                    YoutubeSearchResultRow(
-                        result = result,
-                        isResolving = resolvingUrl == result.url,
-                        onClick = { viewModel.playYoutubeSearchResult(result) },
-                        onAddToPlaylist = { onSearchResultAddToPlaylist(result) },
-                        onDownload = { onDownload(result.url, result.title) }
-                    )
-                }
-            }
-            YoutubeSearchUiState.Idle -> Unit
-        }
-
-        item {
-            Text(
-                "Your YouTube videos",
-                style = MaterialTheme.typography.labelLarge,
-                color = extended.textSecondary,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp)
-            )
-        }
-
-        if (items.isEmpty()) {
-            item {
-                Text(
-                    "No YouTube videos added yet.",
-                    color = extended.textSecondary,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-        } else {
-            items(items, key = { it.id }) { entity ->
-                MediaRow(
-                    entity = entity,
-                    onClick = { viewModel.playYoutubeQueueFrom(entity) },
-                    onAddToPlaylist = { onAddToPlaylist(entity) },
-                    onDelete = { onDeleteItem(entity) },
-                    onDownload = { onDownload(entity.sourceUri, entity.title) }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun YoutubeSearchResultRow(
-    result: YoutubeSearchResult,
-    isResolving: Boolean,
-    onClick: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onDownload: () -> Unit
-) {
-    val extended = LocalExtendedColors.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(enabled = !isResolving, onClick = onClick)
-            .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (result.thumbnailUrl != null) {
-            AsyncImage(
-                model = result.thumbnailUrl,
-                contentDescription = null,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(RoundedCornerShape(8.dp))
-            ) {}
-        }
-        Column(
-            modifier = Modifier
-                .padding(start = 12.dp)
-                .weight(1f)
-        ) {
-            Text(result.title, maxLines = 1, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                listOfNotNull(result.channelName, formatTime(result.durationSeconds * 1000)).joinToString(" · "),
-                maxLines = 1,
-                color = extended.textSecondary,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-        if (isResolving) {
-            CircularProgressIndicator(
-                modifier = Modifier
-                    .size(20.dp)
-                    .padding(end = 10.dp),
-                strokeWidth = 2.dp
-            )
-        } else {
-            IconButton(onClick = onDownload) {
-                Icon(Icons.Filled.Download, contentDescription = "Download", tint = extended.textSecondary)
-            }
-            IconButton(onClick = onAddToPlaylist) {
-                Icon(
-                    Icons.AutoMirrored.Filled.PlaylistAdd,
-                    contentDescription = "Add to playlist",
-                    tint = extended.textSecondary
-                )
-            }
         }
     }
 }
@@ -527,9 +355,7 @@ private fun PlaylistsTab(viewModel: LibraryViewModel) {
 private fun MediaRow(
     entity: MediaItemEntity,
     onClick: () -> Unit,
-    onAddToPlaylist: () -> Unit,
-    onDelete: (() -> Unit)? = null,
-    onDownload: (() -> Unit)? = null
+    onAddToPlaylist: () -> Unit
 ) {
     val extended = LocalExtendedColors.current
     Row(
@@ -567,26 +393,12 @@ private fun MediaRow(
                 style = MaterialTheme.typography.bodyMedium
             )
         }
-        if (onDownload != null) {
-            IconButton(onClick = onDownload) {
-                Icon(Icons.Filled.Download, contentDescription = "Download", tint = extended.textSecondary)
-            }
-        }
         IconButton(onClick = onAddToPlaylist) {
             Icon(
                 Icons.AutoMirrored.Filled.PlaylistAdd,
                 contentDescription = "Add to playlist",
                 tint = extended.textSecondary
             )
-        }
-        if (onDelete != null) {
-            IconButton(onClick = onDelete) {
-                Icon(
-                    Icons.Filled.Close,
-                    contentDescription = "Delete",
-                    tint = extended.danger
-                )
-            }
         }
     }
 }

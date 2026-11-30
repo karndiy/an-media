@@ -56,8 +56,10 @@ class LibraryViewModel(
         combine(mediaRepository.observeLocalVideo(), _searchQuery, ::filterBySearch)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    // Not filtered by the library search: that box only exists on the Local/Video tabs, so a
+    // query typed there must not silently hide videos on the YouTube tab.
     val youtubeQueue: StateFlow<List<MediaItemEntity>> =
-        combine(mediaRepository.observeYoutubeItems(), _searchQuery, ::filterBySearch)
+        mediaRepository.observeYoutubeItems()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val playlists: StateFlow<List<PlaylistEntity>> =
@@ -228,6 +230,11 @@ class LibraryViewModel(
 
     fun setYoutubeSearchQuery(query: String) {
         _youtubeSearchQuery.value = query
+    }
+
+    fun clearYoutubeSearch() {
+        _youtubeSearchQuery.value = ""
+        _youtubeSearchState.value = YoutubeSearchUiState.Idle
     }
 
     fun searchYoutube() {
